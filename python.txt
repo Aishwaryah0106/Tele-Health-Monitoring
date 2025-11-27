@@ -1,0 +1,108 @@
+from flask import Flask, request, jsonify
+from datetime import datetime
+
+app = Flask(__name__)
+
+# In-memory "database"
+all_readings = []
+
+
+def check_abnormalities(reading):
+    """
+    Check if any parameter is outside normal range.
+    Returns list of issues found.
+    """
+    issues = []
+
+    heart_rate = reading.get("heart_rate")
+    spo2 = reading.get("spo2")
+    temperature = reading.get("temperature")
+    systolic = reading.get("bp_systolic")
+    diastolic = reading.get("bp_diastolic")
+
+    # Example normal ranges (you can change as per your project)
+    if heart_rate is not None:
+        if heart_rate < 60 or heart_rate > 100:
+            issues.append(f"Abnormal heart rate: {heart_rate} bpm")
+
+    if spo2 is not None:
+        if spo2 < 95:
+            issues.append(f"Low SpO2 level: {spo2}%")
+
+    if temperature is not None:
+        if temperature < 36.0 or temperature > 37.5:
+            issues.append(f"Abnormal body temperature: {temperature} °C")
+
+    if systolic is not None and diastolic is not None:
+        if systolic > 130 or diastolic > 85:
+            issues.append(f"High blood pressure: {systolic}/{diastolic} mmHg")
+        elif systolic < 90 or diastolic < 60:
+            issues.append(f"Low blood pressure: {systolic}/{diastolic} mmHg")
+
+    return issues
+
+
+def generate_prescription(issues):
+    """
+    Very simple rule-based 'prescription'.
+    In real system, doctor will see and decide.
+    """
+    if not issues:
+        return "Vitals are normal. Continue current routine."
+
+    # You can customize this logic for your viva
+    prescription_lines = ["Abnormalities detected:"]
+    prescription_lines.extend(f"- {issue}" for issue in issues)
+
+    prescription_lines.append("\nSuggested Actions:")
+    prescription_lines.append("- Take rest and stay hydrated.")
+    prescription_lines.append("- Recheck vitals after 15–30 minutes.")
+    prescription_lines.append("- If issues persist, consult doctor immediately.")
+
+    return "\n".join(prescription_lines)
+
+
+@app.route("/api/v1/reading", methods=["POST"])
+def receive_reading():
+    data = request.get_json(force=True)
+    data["timestamp"] = datetime.now().isoformat(timespec="seconds")
+
+    # Store reading
+    all_readings.append(data)
+
+    # Check for abnormalities
+    issues = check_abnormalities(data)
+    prescription = generate_prescription(issues)
+
+    response = {
+        "status": "received",
+        "timestamp": data["timestamp"],
+        "patient_id": data.get("patient_id", "unknown"),
+        "issues_detected": issues,
+        "prescription": prescription
+    }
+
+    print("\n=== New Reading Received from Device ===")
+    print(data)
+    print("Issues:", issues if issues else "None")
+    print("Prescription/Doctor Suggestion:\n", prescription)
+    print("========================================\n")
+
+    return jsonify(response)
+
+
+@app.route("/api/v1/readings", methods=["GET"])
+def get_all_readings():
+    """
+    Doctor can call this API to view all stored readings.
+    """
+    return jsonify({
+        "count": len(all_readings),
+        "readings": all_readings
+    })
+
+
+if __name__ == "__main__":
+    # Run cloud server on localhost:5000
+    print("Starting Tele-Health Cloud Server on http://127.0.0.1:5000")
+    app.run(host="0.0.0.0", port=5000, debug=True)
